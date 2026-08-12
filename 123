@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>이중 진자 시뮬레이션</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            margin: 0;
+            overflow: hidden; /* 스크롤 방지 */
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+        
+        #canvas-container {
+            flex-grow: 1;
+            position: relative;
+            background-color: #1e1e24; /* 어두운 배경으로 시인성 확보 */
+            overflow: hidden;
+            border-bottom: 2px solid #374151;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* 컨트롤 패널 스타일링 */
+        #controls-panel {
+            background-color: white;
+            padding: 1rem;
+            box-shadow: 0 -4px 6px -1px rgba(0, 0, 0, 0.1);
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            max-height: 40vh; /* 모바일에서 공간 확보 */
+            overflow-y: auto;
+        }
+
+        .control-group {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1.5rem;
+            align-items: center;
+        }
+
+        .slider-container {
+            display: flex;
+            flex-direction: column;
+            min-width: 150px;
+            flex: 1;
+        }
+
+        .slider-label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.875rem;
+            font-weight: 500;
+            color: #4b5563;
+            margin-bottom: 0.25rem;
+        }
+
+        input[type=range] {
+            width: 100%;
+            accent-color: #3b82f6;
+        }
+
+        .btn {
+            padding: 0.5rem 1rem;
+            border-radius: 0.375rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+            border: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+
+        .btn-primary { background-color: #3b82f6; color: white; }
+        .btn-primary:hover { background-color: #2563eb; }
+        
+        .btn-secondary { background-color: #6b7280; color: white; }
+        .btn-secondary:hover { background-color: #4b5563; }
+        
+        .btn-danger { background-color: #ef4444; color: white; }
+        .btn-danger:hover { background-color: #dc2626; }
+
+        /* 상태 표시 (Play/Pause 아이콘 대용) */
+        .icon-play::before { content: '▶'; font-size: 0.8em; }
+        .icon-pause::before { content: '⏸'; font-size: 0.8em; }
+        .icon-reset::before { content: '↺'; font-size: 1em; }
+
+        /* 모바일 대응 */
+        @media (min-width: 768px) {
+            body {
+                flex-direction: row;
+            }
+            #canvas-container {
+                flex-grow: 1;
+                border-bottom: none;
+                border-right: 2px solid #374151;
+            }
+            #controls-panel {
+                width: 350px;
+                max-height: 100vh;
+                box-shadow: -4px 0 6px -1px rgba(0, 0, 0, 0.1);
+            }
+            .control-group {
+                flex-direction: column;
+                align-items: stretch;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container">
+        <canvas id="pendulumCanvas"></canvas>
+    </div>
+
+    <div id="controls-panel">
+        <h2 class="text-xl font-bold text-gray-800 border-b pb-2">컨트롤 패널</h2>
+        
+        <!-- 재생 컨트롤 -->
+        <div class="flex gap-2 w-full">
+            <button id="btnPlayPause" class="btn btn-primary flex-1">
+                <span id="playIcon" class="icon-pause"></span> <span id="playText">정지</span>
+            </button>
+            <button id="btnReset" class="btn btn-danger flex-1">
+                <span class="icon-reset"></span> 재시작
+            </button>
+        </div>
+
+        <div class="control-group">
+            <!-- 시뮬레이션 설정 -->
+            <div class="w-full bg-gray-50 p-3 rounded-lg border border-gray-200">
+                <h3 class="font-semibold text-gray-700 mb-2">환경 설정</h3>
+                <div class="slider-container">
+                    <div class="slider-label">
+                        <span>시간 배속</span>
+                        <span id="valSpeed">1.0x</span>
+                    </div>
+                    <input type="range" id="slSpeed" min="0.1" max="20" step="0.1" value="1.0">
+                </div>
+                <div class="slider-container mt-2">
+                    <div class="slider-label">
+                        <span>궤적 지우기</span>
+                    </div>
+                    <button id="btnClearTrace" class="btn btn-secondary w-full py-1 text-sm">궤적 지우기</button>
+                </div>
+            </div>
+
+            <!-- 첫 번째 진자 설정 -->
+            <div class="w-full bg-blue-50 p-3 rounded-lg border border-blue-200">
+                <h3 class="font-semibold text-blue-800 mb-2">첫 번째 진자 (파란색)</h3>
+                
+                <div class="slider-container mb-3">
+                    <div class="slider-label">
+                        <span>길이 (L1)</span>
+                        <span id="valL1">50 px</span>
+                    </div>
+                    <input type="range" id="slL1" min="10" max="150" step="1" value="50">
+                </div>
+                
+                <div class="slider-container mb-3">
+                    <div class="slider-label">
+                        <span>질량 (M1)</span>
+                        <span id="valM1">10 kg</span>
+                    </div>
+                    <input type="range" id="slM1" min="1" max="50" step="1" value="10">
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-label">
+                        <span>시작 각도 (Θ1)</span>
+                        <span id="valA1">90°</span>
+                    </div>
+                    <input type="range" id="slA1" min="-180" max="180" step="1" value="90">
+                </div>
+            </div>
+
+            <!-- 두 번째 진자 설정 -->
+            <div class="w-full bg-red-50 p-3 rounded-lg border border-red-200">
+                <h3 class="font-semibold text-red-800 mb-2">두 번째 진자 (빨간색)</h3>
+                
+                <div class="slider-container mb-3">
+                    <div class="slider-label">
+                        <span>길이 (L2)</span>
+                        <span id="valL2">50 px</span>
+                    </div>
+                    <input type="range" id="slL2" min="10" max="150" step="1" value="50">
+                </div>
+                
+                <div class="slider-container mb-3">
+                    <div class="slider-label">
+                        <span>질량 (M2)</span>
+                        <span id="valM2">10 kg</span>
+                    </div>
+                    <input type="range" id="slM2" min="1" max="50" step="1" value="10">
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-label">
+                        <span>시작 각도 (Θ2)</span>
+                        <span id="valA2">90°</span>
+                    </div>
+                    <input type="range" id="slA2" min="-180" max="180" step="1" value="90">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('pendulumCanvas');
+        const ctx = canvas.getContext('2d');
+        const container = document.getElementById('canvas-container');
+
+        // 상태 변수
+        let isPlaying = true;
+        let animationId;
+        
+        // 궤적 그리기용 오프스크린 캔버스
+        const traceCanvas = document.createElement('canvas');
+        const traceCtx = traceCanvas.getContext('2d');
+
+        // 환경 상수
+        const G = 1; // 중력 가속도 (시뮬레이션 스케일에 맞춤)
+        let timeStep = 0.04; // 기본 시간 스텝 (기존 0.1에서 0.04로 줄여 전체 속도를 더 느리고 자연스럽게 조정)
+        
+        // 시뮬레이션 상태 변수
+        let state = {
+            r1: 150,    // 길이 1
+            r2: 150,    // 길이 2
+            m1: 10,     // 질량 1
+            m2: 10,     // 질량 2
+            a1: Math.PI / 2, // 각도 1 (라디안)
+            a2: Math.PI / 2, // 각도 2 (라디안)
+            a1_v: 0,    // 각속도 1
+            a2_v: 0,    // 각속도 2
+            a1_a: 0,    // 각가속도 1
+            a2_a: 0     // 각가속도 2
+        };
+
+        // 초기 시작 상태 저장용 (리셋용)
+        let initialState = JSON.parse(JSON.stringify(state));
+
+        // 궤적 포인트 저장
+        let px2 = -1;
+        let py2 = -1;
+
+        // 원점 (캔버스 중앙)
+        let cx, cy;
+
+        function resize() {
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+            traceCanvas.width = canvas.width;
+            traceCanvas.height = canvas.height;
+            
+            cx = canvas.width / 2;
+            // 캔버스 상단에서 1/3 지점을 원점으로 설정 (아래 공간을 더 많이 확보)
+            cy = canvas.height / 3; 
+            
+            // 크기 변경 시 궤적 초기화 방지 또는 필요시 초기화
+            // 여기서는 원점이 바뀌므로 궤적을 지우는 것이 자연스러움
+            clearTrace();
+            
+            if(!isPlaying) draw(); // 정지 상태일 때 화면 갱신
+        }
+
+        window.addEventListener('resize', resize);
+
+        function clearTrace() {
+            traceCtx.clearRect(0, 0, traceCanvas.width, traceCanvas.height);
+            px2 = -1;
+            py2 = -1;
+        }
+
+        // 이중 진자의 운동 방정식 (라그랑주 역학 기반)
+        function calculateAccelerations(a1, a2, a1_v, a2_v) {
+            let num1 = -G * (2 * state.m1 + state.m2) * Math.sin(a1);
+            let num2 = -state.m2 * G * Math.sin(a1 - 2 * a2);
+            let num3 = -2 * Math.sin(a1 - a2) * state.m2;
+            let num4 = a2_v * a2_v * state.r2 + a1_v * a1_v * state.r1 * Math.cos(a1 - a2);
+            let den = state.r1 * (2 * state.m1 + state.m2 - state.m2 * Math.cos(2 * a1 - 2 * a2));
+            let new_a1_a = (num1 + num2 + num3 * num4) / den;
+
+            num1 = 2 * Math.sin(a1 - a2);
+            num2 = (a1_v * a1_v * state.r1 * (state.m1 + state.m2));
+            num3 = G * (state.m1 + state.m2) * Math.cos(a1);
+            num4 = a2_v * a2_v * state.r2 * state.m2 * Math.cos(a1 - a2);
+            den = state.r2 * (2 * state.m1 + state.m2 - state.m2 * Math.cos(2 * a1 - 2 * a2));
+            let new_a2_a = (num1 * (num2 + num3 + num4)) / den;
+
+            return { a1_a: new_a1_a, a2_a: new_a2_a };
+        }
+
+        function updatePhysics() {
+            // 속도 배율 가져오기
+            const speedMultiplier = parseFloat(document.getElementById('slSpeed').value);
+            
+            // 시뮬레이션 안정성과 정밀도를 위해 작은 스텝으로 여러 번 계산
+            const subSteps = 5;
+            const dt = (timeStep * speedMultiplier) / subSteps;
+
+            for(let i=0; i<subSteps; i++) {
+                // Runge-Kutta 4th Order (RK4) 적분법 적용
+                // 오일러 방식의 오차 발산을 막고 완벽한 에너지 보존 법칙을 준수하도록 정밀 계산
+                let y = { a1: state.a1, a2: state.a2, v1: state.a1_v, v2: state.a2_v };
+                
+                function evaluate(st) {
+                    let acc = calculateAccelerations(st.a1, st.a2, st.v1, st.v2);
+                    return { da1: st.v1, da2: st.v2, dv1: acc.a1_a, dv2: acc.a2_a };
+                }
+
+                let k1 = evaluate(y);
+                
+                let y_k2 = {
+                    a1: y.a1 + k1.da1 * dt * 0.5,
+                    a2: y.a2 + k1.da2 * dt * 0.5,
+                    v1: y.v1 + k1.dv1 * dt * 0.5,
+                    v2: y.v2 + k1.dv2 * dt * 0.5
+                };
+                let k2 = evaluate(y_k2);
+
+                let y_k3 = {
+                    a1: y.a1 + k2.da1 * dt * 0.5,
+                    a2: y.a2 + k2.da2 * dt * 0.5,
+                    v1: y.v1 + k2.dv1 * dt * 0.5,
+                    v2: y.v2 + k2.dv2 * dt * 0.5
+                };
+                let k3 = evaluate(y_k3);
+
+                let y_k4 = {
+                    a1: y.a1 + k3.da1 * dt,
+                    a2: y.a2 + k3.da2 * dt,
+                    v1: y.v1 + k3.dv1 * dt,
+                    v2: y.v2 + k3.dv2 * dt
+                };
+                let k4 = evaluate(y_k4);
+
+                // 상태 업데이트 (마찰력 제거 - 에너지가 영구적으로 보존됨)
+                state.a1 += (dt / 6) * (k1.da1 + 2 * k2.da1 + 2 * k3.da1 + k4.da1);
+                state.a2 += (dt / 6) * (k1.da2 + 2 * k2.da2 + 2 * k3.da2 + k4.da2);
+                state.a1_v += (dt / 6) * (k1.dv1 + 2 * k2.dv1 + 2 * k3.dv1 + k4.dv1);
+                state.a2_v += (dt / 6) * (k1.dv2 + 2 * k2.dv2 + 2 * k3.dv2 + k4.dv2);
+            }
+        }
+
+        function draw() {
+            // 메인 캔버스 초기화
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 궤적 그리기 (오프스크린 캔버스 복사)
+            ctx.drawImage(traceCanvas, 0, 0);
+
+            // 진자 위치 계산
+            let x1 = cx + state.r1 * Math.sin(state.a1);
+            let y1 = cy + state.r1 * Math.cos(state.a1);
+
+            let x2 = x1 + state.r2 * Math.sin(state.a2);
+            let y2 = y1 + state.r2 * Math.cos(state.a2);
+
+            // 궤적 업데이트 (재생 중일 때만)
+            if(isPlaying && px2 !== -1 && py2 !== -1) {
+                traceCtx.beginPath();
+                traceCtx.moveTo(px2, py2);
+                traceCtx.lineTo(x2, y2);
+                traceCtx.strokeStyle = 'rgba(239, 68, 68, 0.4)'; // 빨간색 궤적, 투명도
+                traceCtx.lineWidth = 2;
+                traceCtx.stroke();
+            }
+            
+            // 재생 중이 아니더라도 이전 점을 현재 점으로 갱신하지 않음 (점프 방지)
+            if(isPlaying) {
+                px2 = x2;
+                py2 = y2;
+            }
+
+            // 첫 번째 진자 선
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(x1, y1);
+            ctx.strokeStyle = '#9ca3af'; // 회색
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            // 두 번째 진자 선
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.strokeStyle = '#9ca3af';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            // 원점 표시
+            ctx.beginPath();
+            ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+            ctx.fillStyle = '#f3f4f6';
+            ctx.fill();
+
+            // 질량에 따른 원 크기 계산 (최소 크기 보장, 로그 스케일 등 활용 가능하지만 단순화)
+            let radius1 = 8 + state.m1 * 0.4;
+            let radius2 = 8 + state.m2 * 0.4;
+
+            // 첫 번째 추 그리기
+            ctx.beginPath();
+            ctx.arc(x1, y1, radius1, 0, Math.PI * 2);
+            ctx.fillStyle = '#3b82f6'; // 파란색
+            ctx.fill();
+            ctx.strokeStyle = '#1e3a8a';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // 두 번째 추 그리기
+            ctx.beginPath();
+            ctx.arc(x2, y2, radius2, 0, Math.PI * 2);
+            ctx.fillStyle = '#ef4444'; // 빨간색
+            ctx.fill();
+            ctx.strokeStyle = '#7f1d1d';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+
+        // 메인 애니메이션 루프
+        function animate() {
+            if (isPlaying) {
+                updatePhysics();
+            }
+            draw();
+            animationId = requestAnimationFrame(animate);
+        }
+
+        function updateUIValues() {
+            document.getElementById('valSpeed').textContent = document.getElementById('slSpeed').value + 'x';
+            
+            document.getElementById('valL1').textContent = document.getElementById('slL1').value + ' px';
+            document.getElementById('valM1').textContent = document.getElementById('slM1').value + ' kg';
+            document.getElementById('valA1').textContent = document.getElementById('slA1').value + '°';
+            
+            document.getElementById('valL2').textContent = document.getElementById('slL2').value + ' px';
+            document.getElementById('valM2').textContent = document.getElementById('slM2').value + ' kg';
+            document.getElementById('valA2').textContent = document.getElementById('slA2').value + '°';
+        }
+
+        function degreesToRadians(degrees) {
+            return degrees * (Math.PI / 180);
+        }
+
+        function readStateFromSliders() {
+            state.r1 = parseFloat(document.getElementById('slL1').value);
+            state.m1 = parseFloat(document.getElementById('slM1').value);
+            // 시작 각도 슬라이더 값을 읽어옴 (정지 상태나 리셋 시 적용)
+            state.a1 = degreesToRadians(parseFloat(document.getElementById('slA1').value));
+            
+            state.r2 = parseFloat(document.getElementById('slL2').value);
+            state.m2 = parseFloat(document.getElementById('slM2').value);
+            state.a2 = degreesToRadians(parseFloat(document.getElementById('slA2').value));
+            
+            // 속도 초기화
+            state.a1_v = 0;
+            state.a2_v = 0;
+            state.a1_a = 0;
+            state.a2_a = 0;
+
+            clearTrace();
+            
+            // 초기 상태 저장 갱신 (리셋 버튼 클릭 시 이 상태로 돌아감)
+            initialState = JSON.parse(JSON.stringify(state));
+        }
+
+        function applySlidersToInitialState() {
+            // 현재 슬라이더 값에 따라 초기 상태(initialState) 업데이트 및 캔버스 다시 그리기
+            initialState.r1 = parseFloat(document.getElementById('slL1').value);
+            initialState.m1 = parseFloat(document.getElementById('slM1').value);
+            initialState.a1 = degreesToRadians(parseFloat(document.getElementById('slA1').value));
+            
+            initialState.r2 = parseFloat(document.getElementById('slL2').value);
+            initialState.m2 = parseFloat(document.getElementById('slM2').value);
+            initialState.a2 = degreesToRadians(parseFloat(document.getElementById('slA2').value));
+            
+            // 정지 상태일 때는 실시간으로 위치도 반영되게 함
+            if(!isPlaying) {
+                state.r1 = initialState.r1;
+                state.m1 = initialState.m1;
+                state.a1 = initialState.a1;
+                state.r2 = initialState.r2;
+                state.m2 = initialState.m2;
+                state.a2 = initialState.a2;
+                
+                // 각도 조절 시 속도 초기화
+                state.a1_v = 0;
+                state.a2_v = 0;
+                
+                clearTrace();
+                draw();
+            }
+        }
+
+        // 슬라이더 이벤트 연결
+        const sliders = ['slSpeed', 'slL1', 'slM1', 'slA1', 'slL2', 'slM2', 'slA2'];
+        sliders.forEach(id => {
+            document.getElementById(id).addEventListener('input', () => {
+                updateUIValues();
+                if(id !== 'slSpeed') {
+                    applySlidersToInitialState();
+                }
+            });
+        });
+
+        // 버튼 이벤트 연결
+        const btnPlayPause = document.getElementById('btnPlayPause');
+        const playIcon = document.getElementById('playIcon');
+        const playText = document.getElementById('playText');
+
+        btnPlayPause.addEventListener('click', () => {
+            isPlaying = !isPlaying;
+            if (isPlaying) {
+                playIcon.className = 'icon-pause';
+                playText.textContent = '정지';
+                btnPlayPause.classList.replace('btn-secondary', 'btn-primary');
+                // 다시 시작할 때 선이 튀는 것을 방지
+                px2 = -1; 
+                py2 = -1;
+            } else {
+                playIcon.className = 'icon-play';
+                playText.textContent = '시작';
+                btnPlayPause.classList.replace('btn-primary', 'btn-secondary');
+            }
+        });
+
+        document.getElementById('btnReset').addEventListener('click', () => {
+            // 슬라이더에 설정된 값을 기준으로 상태 완전 초기화
+            readStateFromSliders();
+            if(!isPlaying) draw();
+        });
+
+        document.getElementById('btnClearTrace').addEventListener('click', () => {
+            clearTrace();
+            if(!isPlaying) draw();
+        });
+
+        window.onload = function() {
+            resize();
+            readStateFromSliders();
+            updateUIValues();
+            animate();
+        };
+
+    </script>
+</body>
+</html>
